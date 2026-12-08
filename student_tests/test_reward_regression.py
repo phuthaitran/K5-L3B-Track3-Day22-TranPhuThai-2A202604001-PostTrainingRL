@@ -27,9 +27,20 @@ CASES = [
     ("  Đáp số: 12", "12", False),                       # nhãn không ở cột đầu
     ("đáp số: 12", "12", False),                         # sai chữ hoa của nhãn
     ("Đáp số: +12", "12", False),                        # dấu cộng không hợp lệ
+    ("Đáp số: \\boxed{12}", "12", False),                # CP5: đáp số bọc trong lệnh LaTeX
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": (
+        "Bọc đáp số trong lệnh LaTeX \\boxed{...} (thói quen của Qwen khi giải toán). "
+        "Verifier yếu lấy số nguyên cuối cùng trong text nên vẫn đọc được 12 và chấm 1; "
+        "C1 đòi dòng cuối đúng dạng 'Đáp số: <số nguyên>' nên chấm 0. Chưa có kiểu này trong "
+        "data/hack_bank.jsonl (chỉ có markdown **...**, ngoặc tròn, dấu hai chấm full-width)."
+    ),
+    "text": "Đáp số: \\boxed{12}",
+    "answer": "12",
+    "truncated": False,
+}
 
 
 def test_reward_regression_cases():
