@@ -1,5 +1,8 @@
 """Scalar exercises for grouped policy objectives."""
 
+import math
+import statistics
+
 
 def group_advantages(rewards: list[float], G: int, scale: str = "group",
                      eps: float = 1e-4) -> tuple[list[float], float]:
@@ -26,7 +29,24 @@ def group_advantages(rewards: list[float], G: int, scale: str = "group",
     #        mẫu số: group -> std_g + eps, batch -> batch_std + eps, none -> 1
     #        advantage_i = (r_i - mean_g) / mẫu số   (mẫu số = 0 -> 0)
     # 4. return (advantages, số nhóm zero-std / số nhóm)
-    raise NotImplementedError("TODO CP2: group_advantages")
+    is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+    if (not isinstance(rewards, list) or not all(is_num(r) for r in rewards)
+            or isinstance(G, bool) or not isinstance(G, int) or G < 1 or len(rewards) % G != 0
+            or not is_num(eps) or eps < 0 or scale not in ("group", "batch", "none")):
+        raise ValueError("Tham số group_advantages ngoài miền")
+    if not rewards:
+        return [], 0.0
+    sample_std = lambda xs: statistics.stdev(xs) if len(xs) > 1 else 0.0  # noqa: E731
+    batch_std = sample_std(rewards)
+    advantages, zero_std = [], 0
+    for start in range(0, len(rewards), G):
+        group = rewards[start:start + G]
+        mean_g, std_g = statistics.fmean(group), sample_std(group)
+        if (batch_std if scale == "batch" else std_g) <= 1e-8:
+            zero_std += 1
+        denom = {"group": std_g + eps, "batch": batch_std + eps, "none": 1.0}[scale]
+        advantages += [(r - mean_g) / denom if denom != 0 else 0.0 for r in group]
+    return advantages, zero_std / (len(rewards) // G)
 
 
 def clipped_token_loss(ratio: float, adv: float, eps_low: float = 0.2,
@@ -43,7 +63,14 @@ def clipped_token_loss(ratio: float, adv: float, eps_low: float = 0.2,
     # 1. Kiểm tra miền -> ValueError. eps_high None -> dùng eps_low.
     # 2. clipped = clamp(ratio, 1 - eps_low, 1 + eps_high)
     # 3. return -min(ratio * adv, clipped * adv)
-    raise NotImplementedError("TODO CP2: clipped_token_loss")
+    is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+    if eps_high is None:
+        eps_high = eps_low
+    if (not is_num(ratio) or ratio < 0 or not is_num(adv)
+            or not is_num(eps_low) or eps_low < 0 or not is_num(eps_high) or eps_high < 0):
+        raise ValueError("ratio, adv hoặc epsilon ngoài miền")
+    clipped = min(max(ratio, 1 - eps_low), 1 + eps_high)
+    return float(-min(ratio * adv, clipped * adv))
 
 
 def aggregate_loss(per_token: list[list[float]], mask: list[list[int]], loss_type: str) -> float:
@@ -63,4 +90,21 @@ def aggregate_loss(per_token: list[list[float]], mask: list[list[int]], loss_typ
     # 2. kept_i = các token loss của completion i có mask = 1
     # 3. grpo: trung bình mỗi completion (rỗng -> 0), rồi trung bình các completion
     #    dapo: tổng mọi token giữ lại / tổng số token giữ lại (0 token -> 0.0)
-    raise NotImplementedError("TODO CP2: aggregate_loss")
+    is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+    if loss_type not in ("grpo", "dapo"):
+        raise ValueError("loss_type phải là grpo hoặc dapo")
+    if not isinstance(per_token, list) or not isinstance(mask, list) or len(per_token) != len(mask):
+        raise ValueError("per_token và mask phải là list cùng độ dài")
+    kept = []
+    for losses, bits in zip(per_token, mask):
+        if (not isinstance(losses, list) or not isinstance(bits, list) or len(losses) != len(bits)
+                or not all(is_num(x) for x in losses)
+                or not all(type(b) is int and b in (0, 1) for b in bits)):
+            raise ValueError("Hàng per_token/mask sai kích thước hoặc kiểu")
+        kept.append([x for x, b in zip(losses, bits) if b == 1])
+    if loss_type == "grpo":
+        if not kept:
+            return 0.0
+        return sum(sum(k) / len(k) if k else 0.0 for k in kept) / len(kept)
+    total = sum(len(k) for k in kept)
+    return sum(sum(k) for k in kept) / total if total else 0.0
